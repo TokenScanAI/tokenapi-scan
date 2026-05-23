@@ -30,8 +30,8 @@ AI API 中转市场充斥着不透明的服务方、虚假的模型列表，以�
 
 ## 快速入口
 
-- 🔍 **浏览全部监测站点** → <https://tokenscanai.com/sites>
-- 📊 **实时红黑榜** → <https://tokenscanai.com/ranking>
+- 🔍 **浏览全部监测站点** → <https://tokenscanai.com/prices>
+- 📊 **实时红黑榜** → <https://tokenscanai.com/leaderboard>
 - 📡 **API 文档** → [docs/api-reference.md](docs/api-reference.md) · <https://tokenscanai.com/api>
 - 🧪 **检测方法论** → [docs/detection-methods.md](docs/detection-methods.md)
 - 📦 **Python SDK** → [`tokenscanai-cli`](https://github.com/TokenScanAI/tokenscanai-cli)
