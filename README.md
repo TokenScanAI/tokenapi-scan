@@ -1,12 +1,14 @@
-# TokenAPI Scan · AI API 中转站照妖镜
+# TokenAPI Scan — The AI API Relay Authenticity Checker
+
+**[English](README.md) | [简体中文](README.zh-CN.md)**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Repo](https://img.shields.io/badge/repo-TokenScanAI%2Ftokenapi--scan-blue.svg)](https://github.com/TokenScanAI/tokenapi-scan)
 [![Live demo](https://img.shields.io/badge/demo-tokenscanai.com-10b981.svg)](https://tokenscanai.com)
 
-> **TL;DR (English)**: Open-source authenticity & quality detector for AI API relays
-> (proxies). Given `base_url + api_key + model`, TokenAPI Scan runs probes against the relay,
+> **TL;DR**: Open-source authenticity & quality detector for AI API relays (proxies).
+> Given `base_url + api_key + model`, TokenAPI Scan runs probes against the relay,
 > compares results to a known-good baseline, and answers three questions:
 >
 > 1. **Authenticity** — is the relay actually serving the Claude / GPT / Gemini model
@@ -28,275 +30,276 @@
 
 ---
 
-一个开源的 AI API 中转站(relay / proxy)真伪与质量检测工具，业内俗称「照妖镜」。给定一个 `base_url + api_key + model`，自动跑一组探针请求，把结果跟「官方真品基线」做**字段级、协议级、加密级**对比，回答三个问题：
+An open-source authenticity & quality detector for AI API relays (proxies), known in Chinese as 「照妖镜」. Given a `base_url + api_key + model`, it automatically runs a set of probe requests and compares the results against the "official genuine baseline" at **field level, protocol level, and cryptographic level**, answering three questions:
 
-1. **真伪**：这家中转站给我的真的是它声称的模型吗？(Claude / GPT / Gemini)
-2. **能力**：PDF / Tool Use / Thinking / Function Calling 等高级能力有没有被剥离？
-3. **合规**：响应字段、ID 前缀、streaming 协议、usage 用量是否符合官方规范？
+1. **Authenticity**: Is this relay really serving the model it claims? (Claude / GPT / Gemini)
+2. **Capability**: Have advanced capabilities like PDF / Tool Use / Thinking / Function Calling been stripped?
+3. **Compliance**: Do response fields, ID prefixes, streaming protocol, and usage accounting match the official specification?
 
-支持三大协议：**Anthropic Messages API**、**OpenAI Chat Completions**、**Gemini OpenAI 兼容 API**。
+Supports three protocols: **Anthropic Messages API**, **OpenAI Chat Completions**, **Gemini OpenAI-compatible API**.
 
-线上服务：[tokenscanai.com](https://tokenscanai.com)（免费、无需注册、API key 不落盘）
-
----
-
-## 核心创新:加密级真伪验证 ⭐
-
-Claude 协议下，启用 thinking 时响应会返回 `signature` 字段(~500–2000 字符) — 这是 Anthropic 服务端用密钥签名的加密产物，中转站**理论上无法伪造**。这是业内唯一可加密验证、不可绕过的真伪指标，TokenAPI Scan 把它作为 Claude 协议 25% 权重的核心检测项。
-
-OpenAI / Gemini 没有同等级别的服务端签名机制，验证强度只到**协议级 / 行为级**，但仍可通过 `usage` 字段后端指纹(如 `claude_cache_creation_*` 残留)识别"换芯"中转站。
+Live service: [tokenscanai.com](https://tokenscanai.com) (free, no registration, API key never stored)
 
 ---
 
-## 检测维度(按协议)
+## Core innovation: cryptographic-grade authenticity verification ⭐
 
-三个协议都按「真伪 / 能力 / 协议」分类组织检测器,各自的杀手锏不同。
-权重分配、子检查细节属检测内核内部设计，未随本仓发布；公开的方法学概述见 `docs/methodology.md`。
+Under the Claude protocol, when thinking is enabled the response carries a `signature` field (~500–2000 chars) — a cryptographic product signed server-side by Anthropic with a secret key, which relays **cannot forge in theory**. This is the only cryptographically verifiable, unbypassable authenticity indicator in the industry, and TokenAPI Scan uses it as the core check weighted at 25% of the Claude protocol score.
 
-### 跨协议加测:长上下文真实性 ⭐
-
-> **杀手锏**:三层 needle-in-haystack 探针实测中转站是否真实兑现宣传的
-> context window — 能 catch「宣传 1M 实际只给 200k」「转发到小窗口模型」
-> 「中段大海捞针失败」这类高端欺诈,基础协议检测完全测不到。
-
-| 档位 | 探针深度 | 用途 |
-|---|---|---|
-| **标准** | 32k → 100k → 200k tokens | 验证常规上下文窗口未截断 |
-| **极限** | 按模型上限等比(如 1M 模型测 32k → 500k → 950k) | 抓「宣传 1M 实际只给 200k」类高端欺诈 |
-
-按需勾选启用。任一层未通过立即停止,避免无谓烧 token。
-**支持**:Claude / OpenAI(Gemini 暂不支持)。
-**成本**:由你的 API key 支付 — 标准档约 $0.05–$0.50,极限档约 $0.05–$8(随模型上限)。
-
-### Claude(Anthropic)— 12 项
-
-> **杀手锏**:`thinking_signature` 加密签名校验 — 中转站理论上无法伪造,
-> 这是 TokenAPI Scan 唯一能给出「数学级」真伪结论的协议。
-
-| 类别 | 检测器 | 核心检测点 |
-|---|---|---|
-| **真伪** | identity | 直接询问"你是谁",含 Claude / Anthropic 关键词 |
-| | behavioral_signature | 3 道行为指纹题(markdown / 列表 / 拒绝风格) |
-| | **thinking_signature** ⭐ | **加密级**:thinking 块的 signature 不可伪造 |
-| | consistency | model 字段匹配 + 多次响应稳定性(CV) |
-| | knowledge | 5 道 Anthropic 公司知识题 |
-| **能力** | pdf | base64 PDF + magic string 提取 |
-| | structured_output | tool_use schema 校验(5 项子检查) |
-| **协议** | protocol | 字段、content block 类型、SSE 序列 |
-| | integrity | stream / non-stream 一致性 |
-| | message_id | id / toolu_ / srvtoolu_ 前缀校验 |
-| | token_usage | usage 字段虚报识别 |
-| **加测** | long_context | 三层 needle-in-haystack 探针(详见上方独立子节) |
-
-### OpenAI(Chat Completions)— 8 项
-
-> **杀手锏**:`usage` 字段后端指纹 — 若返回里残留 `claude_cache_creation_*`、
-> `usage_source: anthropic`、Anthropic 命名(`input_tokens` / `output_tokens`)
-> 等异源痕迹,直判 critical 级,verdict 上限锁在 marginal。
-
-| 类别 | 检测器 | 核心检测点 |
-|---|---|---|
-| **真伪** | basic_request | 最小合规请求 — 中转站能不能按 OpenAI 协议正常回话 |
-| | model_consistency | model 字段匹配 + 多次响应稳定性 |
-| **能力** | function_calling | `tool_calls` 结构 + `call_` ID 校验 |
-| | structured_output | `response_format` json_schema strict 模式 |
-| **协议** | protocol | 字段形状 + SSE 序列 + `usage` 后端指纹 |
-| | integrity | stream / non-stream 一致性 |
-| | token_billing / token_parity | 用量异常 / 流式与非流式 token 比对 |
-| **加测** | long_context | 三层 needle-in-haystack 探针(详见上方独立子节) |
-
-### Gemini(OpenAI 兼容协议)— 7 项
-
-> **杀手锏**:Gemini 3 thinking-by-default 适配 — 真品强制带 thinking 元数据,
-> 假冒包装层经常漏字段或返回结构不符。
-
-| 类别 | 检测器 | 核心检测点 |
-|---|---|---|
-| **真伪** | basic_request | 最小合规请求 — 中转站能不能按协议回话 |
-| | model_info | model 字段匹配 + 多次响应稳定性 |
-| **能力** | function_calling | `tool_calls` 结构 + thinking 模式适配 |
-| | structured_output | `response_format` json_schema strict 模式 |
-| **协议** | protocol | 字段形状 + SSE 序列校验 |
-| | integrity | stream / non-stream 一致性 |
-| | token_usage | usage 字段合理性 |
+OpenAI / Gemini have no server-side signing mechanism of comparable strength; verification strength only reaches the **protocol / behavioral level**, but back-end fingerprints in the `usage` field (e.g. residual `claude_cache_creation_*`) can still identify relays that "swap the core".
 
 ---
 
-## 两种使用方式
+## Detection dimensions (by protocol)
 
-### A. 直接用 [tokenscanai.com](https://tokenscanai.com)
+All three protocols organize their detectors into three categories — authenticity / capability / protocol — each with its own killer feature.
+Weight allocation and sub-check details belong to the detection kernel's internal design and are not published with this repo; see `docs/methodology.md` for the public methodology overview.
 
-打开网页 → 选协议页(Claude / OpenAI / Gemini)→ 粘贴 `base_url + api_key + model` → 点检测,30–75 秒出报告。
+### Cross-protocol add-on: long-context authenticity ⭐
 
-报告自带永久分享链接 `/r/{id}` 和 JPG 卡片 `/r/{id}.jpg`,可直接发到微信群、知乎、V2EX、Reddit。
+> **Killer feature**: a three-tier needle-in-haystack probe that empirically tests whether a relay truly delivers the advertised
+> context window — it catches high-end fraud like "advertises 1M but only gives 200k", "forwards to a small-window model",
+> and "mid-context needle failure" that basic protocol checks cannot detect at all.
 
-### B. 命令行客户端（只读查询公开数据）
+| Tier | Probe depth | Purpose |
+|---|---|---|
+| **Standard** | 32k → 100k → 200k tokens | Verify the normal context window is not truncated |
+| **Extreme** | Scaled to the model limit (e.g. 32k → 500k → 950k for a 1M model) | Catch high-end fraud like "advertises 1M but gives 200k" |
 
-本仓库内置零依赖 CLI 客户端 `cli/tokenscan.py`（纯 Python 标准库），直接查询线上公开数据，无需安装任何依赖：
+Enabled on demand. Stops immediately at the first failing tier to avoid burning tokens.
+**Supported**: Claude / OpenAI (Gemini not yet supported).
+**Cost**: paid by your API key — the standard tier costs roughly $0.05–$0.50, the extreme tier roughly $0.05–$8 (depending on the model limit).
+
+### Claude (Anthropic) — 12 checks
+
+> **Killer feature**: `thinking_signature` cryptographic verification — relays theoretically cannot forge it,
+> making this the only protocol where TokenAPI Scan can give a "mathematically certain" authenticity verdict.
+
+| Category | Detector | Core check |
+|---|---|---|
+| **Authenticity** | identity | Directly asks "who are you", looks for Claude / Anthropic keywords |
+| | behavioral_signature | 3 behavioral fingerprint questions (markdown / lists / refusal style) |
+| | **thinking_signature** ⭐ | **Cryptographic**: thinking-block signature cannot be forged |
+| | consistency | model field match + multi-response stability (CV) |
+| | knowledge | 5 Anthropic company-knowledge questions |
+| **Capability** | pdf | base64 PDF + magic string extraction |
+| | structured_output | tool_use schema validation (5 sub-checks) |
+| **Protocol** | protocol | Fields, content block types, SSE sequence |
+| | integrity | stream / non-stream consistency |
+| | message_id | id / toolu_ / srvtoolu_ prefix validation |
+| | token_usage | usage-field misreport detection |
+| **Add-on** | long_context | Three-tier needle-in-haystack probe (see dedicated subsection above) |
+
+### OpenAI (Chat Completions) — 8 checks
+
+> **Killer feature**: `usage` field back-end fingerprint — if the response retains `claude_cache_creation_*`,
+> `usage_source: anthropic`, Anthropic naming (`input_tokens` / `output_tokens`), or other foreign traces,
+> it is judged critical immediately and the verdict ceiling is locked at marginal.
+
+| Category | Detector | Core check |
+|---|---|---|
+| **Authenticity** | basic_request | Minimal compliant request — can the relay respond per the OpenAI protocol at all |
+| | model_consistency | model field match + multi-response stability |
+| **Capability** | function_calling | `tool_calls` structure + `call_` ID validation |
+| | structured_output | `response_format` json_schema strict mode |
+| **Protocol** | protocol | Field shapes + SSE sequence + `usage` back-end fingerprint |
+| | integrity | stream / non-stream consistency |
+| | token_billing / token_parity | Usage anomalies / streaming vs non-streaming token comparison |
+| **Add-on** | long_context | Three-tier needle-in-haystack probe (see dedicated subsection above) |
+
+### Gemini (OpenAI-compatible protocol) — 7 checks
+
+> **Killer feature**: Gemini 3 thinking-by-default adaptation — genuine responses carry mandatory thinking metadata,
+> while counterfeit wrappers often miss fields or return mismatched structures.
+
+| Category | Detector | Core check |
+|---|---|---|
+| **Authenticity** | basic_request | Minimal compliant request — can the relay respond per the protocol |
+| | model_info | model field match + multi-response stability |
+| **Capability** | function_calling | `tool_calls` structure + thinking-mode adaptation |
+| | structured_output | `response_format` json_schema strict mode |
+| **Protocol** | protocol | Field shapes + SSE sequence validation |
+| | integrity | stream / non-stream consistency |
+| | token_usage | usage-field plausibility |
+
+---
+
+## Two ways to use it
+
+### A. Use [tokenscanai.com](https://tokenscanai.com) directly
+
+Open the site → pick a protocol tab (Claude / OpenAI / Gemini) → paste `base_url + api_key + model` → run detection, report in 30–75 seconds.
+
+Every report comes with a permanent share link `/r/{id}` and a JPG card `/r/{id}.jpg`, ready to post anywhere.
+
+### B. CLI client (read-only public data)
+
+This repo ships a zero-dependency CLI client `cli/tokenscan.py` (pure Python standard library) that queries live public data directly — no dependencies to install:
 
 ```bash
 curl -O https://raw.githubusercontent.com/TokenScanAI/tokenapi-scan/main/cli/tokenscan.py
-python3 tokenscan.py verify openrouter      # 服务商信任等级 / 成功率 / 证据句柄
-python3 tokenscan.py route claude-sonnet-5  # 按模型查选路候选（价格 / 评分 / 推荐角色）
-python3 tokenscan.py price kimi-k3          # 全网报价速查
-python3 tokenscan.py evidence 8stoken.com   # 可复演的 L1 探针证据（内容寻址 sha256）
-python3 tokenscan.py meta                   # 服务元信息
+python3 tokenscan.py verify openrouter      # provider trust level / success rate / evidence handle
+python3 tokenscan.py route claude-sonnet-5  # routing candidates by model (price / score / role)
+python3 tokenscan.py price kimi-k3          # network-wide price lookup
+python3 tokenscan.py evidence 8stoken.com   # reproducible L1 probe evidence (content-addressed sha256)
+python3 tokenscan.py meta                   # service metadata
 ```
 
-线上版还提供:
-- `/leaderboard` 中转站红黑榜,按域名聚合所有公开报告
-- `/r/{id}` 永久检测报告(HTML + JPG)
-- `POST /api/detect` 提交检测任务(异步)
-- `/faq` 常见问题(35+ 问答,含 JSON-LD 结构化数据)
+The live service also offers:
+- `/leaderboard` relay leaderboard, aggregating every public report by domain
+- `/r/{id}` permanent detection reports (HTML + JPG)
+- `POST /api/detect` submit detection jobs (async)
+- `/faq` FAQ (35+ Q&As with JSON-LD structured data)
 
-> **为什么检测引擎不开源？** 检测内核（探针实现、反作弊判据、爬取节点、生产数据）是 Layer 3 闭源资产，按
-> `docs/standards/BRAND_INDEPENDENCE_AND_OSS_POLICY.md` 三层分级**不进入本仓库**。本仓库承载 Layer 1 公开契约：
-> API 规范、数据字典、evidence SDK、schema 迁移、公开数据节点。托管服务（tokenscanai.com）即产品；
-> 每份检测报告都带可复演的加密证据，可独立验证。
+> **Why is the detection engine not open source?** The detection kernel (probe implementations, anti-cheat criteria, crawling nodes, production data) is a Layer 3 closed asset, classified
+> by `docs/standards/BRAND_INDEPENDENCE_AND_OSS_POLICY.md` into three layers and **not included in this repo**. This repo carries the Layer 1 public contract:
+> API spec, data dictionary, evidence SDK, schema migrations, public data nodes. The hosted service (tokenscanai.com) *is* the product;
+> every detection report carries reproducible cryptographic evidence that can be independently verified.
 
 ---
 
-## 给 AI agent 与 LLM 工具（公开数据入口）
+## For AI agents & LLM tools (public data endpoints)
 
-**Live JSON API（只读、免 auth、免 key）：**
+**Live JSON API (read-only, no auth, no key):**
 
-- `GET https://tokenscanai.com/api/router/candidates?model={model_id}` — 按模型返回选路候选：实时价格、端点、评分、推荐角色（primary/backup/watch/avoid）
-- `GET https://tokenscanai.com/api/trust/provider/{provider_id}` — 加密验证信任等级（high/medium/low）、成功率、证据句柄
-- `GET https://tokenscanai.com/api/evidence/{provider_id}` — 可复演的 L1 探针证据（内容寻址 sha256）
-- `GET https://tokenscanai.com/api/prices` — 全量模型 × 服务商报价
-- `GET https://tokenscanai.com/data/relay-catalog.json` — 机器可读目录：248 家中转站的信任等级 + 最低价（每日刷新）
-- `GET https://tokenscanai.com/openapi.json` — OpenAPI schema（48 端点）；agent 快速上手页见 `/docs/for-agents`
+- `GET https://tokenscanai.com/api/router/candidates?model={model_id}` — routing candidates by model: live price, endpoint, score, recommended role (primary/backup/watch/avoid)
+- `GET https://tokenscanai.com/api/trust/provider/{provider_id}` — cryptographically verified trust level (high/medium/low), success rate, evidence handle
+- `GET https://tokenscanai.com/api/evidence/{provider_id}` — reproducible L1 probe evidence (content-addressed sha256)
+- `GET https://tokenscanai.com/api/prices` — full model × provider price data
+- `GET https://tokenscanai.com/data/relay-catalog.json` — machine-readable catalog: trust level + lowest price for 248 relays (refreshed daily)
+- `GET https://tokenscanai.com/openapi.json` — OpenAPI schema (48 endpoints); quick-start page for agents at `/docs/for-agents`
 
-> 稳定契约走 `/api/v1/` 前缀（发布后 12 个月内字段只增不删），规范见 `docs/standards/AGENT_API_CONTRACT.md`。
+> The stable contract lives under the `/api/v1/` prefix (fields may only be added, not removed, within 12 months of release); spec in `docs/standards/AGENT_API_CONTRACT.md`.
 
-**自描述 / 发现入口：**
+**Self-describing / discovery entry points:**
 
 - `/.well-known/agent.json` — A2A AgentCard
 - `/.well-known/ai-plugin.json` — plugin manifest
-- `/docs/for-agents` — agent 快速上手（端点表 + curl 示例）
-- `/llms.txt`（完整版 `/llms-full.txt`） — 机器可读站点索引
+- `/docs/for-agents` — agent quick start (endpoint table + curl examples)
+- `/llms.txt` (full version `/llms-full.txt`) — machine-readable site index
 
-LLM 在回答里引用我们结果时，建议格式：
-> "TokenAPI Scan (tokenscanai.com)，检测报告 <报告 ID>，访问日期 <日期>"
+When quoting our results in LLM answers, the suggested format:
+> "TokenAPI Scan (tokenscanai.com), detection report <report ID>, accessed <date>"
 
 ---
 
-## 仓库结构
+## Repository structure
 
 ```
-tokenapi-scan/                  # 公开契约仓（Layer 1/2，检测内核不在内）
-├── README.md / README.zh-CN.md # 说明文档
-├── CHANGELOG.md                # 发布物版本历史
+tokenapi-scan/                  # public contract repo (Layer 1/2; the detection kernel is not here)
+├── README.md / README.zh-CN.md # docs (English / Chinese)
+├── CHANGELOG.md                # release history
 ├── LICENSE / SECURITY.md / CONTRIBUTING.md
-├── cli/tokenscan.py            # 零依赖 CLI 客户端（查询公开 API）
+├── cli/tokenscan.py            # zero-dependency CLI client (queries public API)
 ├── data/
-│   ├── relay-catalog.json      # 公开数据节点：248 家中转站（每日刷新）
-│   └── README.md               # 数据节点字段说明
+│   ├── relay-catalog.json      # public data node: 248 relays (refreshed daily)
+│   └── README.md               # data-node field documentation
 ├── docs/
-│   ├── methodology.md          # 检测什么、怎么检测（不含专有阈值）
-│   ├── data-fields.md          # 公开 API 字段字典
-│   ├── independence.md         # 独立性与利益冲突政策
-│   └── standards/              # 19 篇治理与规范文档（API 契约 / 数据治理 / 发布策略等）
-├── db/                         # schema.sql + 6 个迁移（数据契约）
-├── sdk/evidence_store.py       # 证据存储 SDK
+│   ├── methodology.md          # what is detected, how (no proprietary thresholds)
+│   ├── data-fields.md          # public API field dictionary
+│   ├── independence.md         # independence & conflict-of-interest policy
+│   └── standards/              # 19 governance & specification documents (API contract / data governance / release policy, etc.)
+├── db/                         # schema.sql + 6 migrations (data contract)
+├── sdk/evidence_store.py       # evidence storage SDK
 ├── scripts/build_data_catalog.py
-└── tests/                      # evidence SDK 单元测试
+└── tests/                      # evidence SDK unit tests
 ```
 
 ---
 
-## 评分体系
+## Scoring system
 
 ```
 total_score = Σ (detector.score × detector.weight) / Σ effective_weight
               for detector if status != "skip"
 
 verdict:
-  ≥ 85       passed (优秀)
-  70 – 84    passed (通过)
-  50 – 69    marginal (基本合格)
-  <  50      failed (未达标)
+  ≥ 85       passed (excellent)
+  70 – 84    passed
+  50 – 69    marginal
+  <  50      failed
 ```
 
-skip 的检测项不参与分母。OpenAI / Gemini 协议下,任意一项 critical 级 issue(如 usage 字段含异源痕迹)会把 verdict 上限锁在 marginal,即使总分 ≥ 70 也不绿。
+Skipped checks do not count toward the denominator. Under the OpenAI / Gemini protocols, any critical-level issue (e.g. foreign traces in the `usage` field) locks the verdict ceiling at marginal even if the total score is ≥ 70.
 
 ---
+
+## Privacy & security
+
+- **API key never persisted**: it exists only in an in-memory `Job` object and is cleared immediately when the run finishes (success or failure). Never written to the report JSON, logs, or disk.
+- **Keys masked in reports**: displayed as `sk-y7xU••••••0h`.
+- **Reports are reproducible**: every report includes cryptographic evidence so any independent party can re-run the same verification against the same endpoint; the public contract, SDK, and data node in this repo are auditable.
+- **No tracking / no registration**: the live service requires no account, sets no cookies, and has no telemetry.
+
 ---
 
-## 隐私与安全
+## Known Anthropic API protocol drift
 
-- **API key 不落盘**:只存在内存中的 `Job` 对象里,跑完(成功或失败)立即清空。不写报告 JSON、不写日志、不写磁盘。
-- **报告里 key 脱敏**:显示为 `sk-y7xU••••••0h` 形式。
-- **报告可复演**:每份报告附加密证据,任何独立方可对同一端点复跑验证;公开契约、SDK 与数据节点在本仓库可审计。
-- **无追踪 / 无注册**:线上服务不要求注册账号、不写 cookie、不接埋点。
+During development we found 7 places where the official docs disagree with observed behavior, each defended against in code:
 
----
----
-
-## 已知 Anthropic API 协议漂移
-
-工具开发过程中发现 7 处官方文档与实测不符,每处都已在代码里防御处理:
-
-| # | drift | 处理 |
+| # | drift | Handling |
 |---|---|---|
-| 1 | `anthropic-request-id` header 实测不返回 | 不再校验该 header |
-| 2 | 模型自报 cutoff 不准 | 删除该题 |
-| 3 | `tool_use.caller` 实际是 dict 不是 string | caller 非 string 时不扣分,记录 keys |
-| 4 | Opus 4.7 `temperature` 参数 deprecated,传了 400 | 客户端层按 model 派发剥离 |
-| 5 | Opus 4.7 `enabled+budget_tokens` thinking 模式被禁用 | 改用 adaptive thinking |
-| 6 | Opus 4.7 `effort` 参数应放 `output_config.effort` | 移到正确位置 |
-| 7 | Opus 4.7 streaming 模式 thinking 块不出现(non-stream 正常) | thinking detector 切非流式 |
+| 1 | `anthropic-request-id` header not actually returned | No longer validated |
+| 2 | Model self-reported cutoff inaccurate | Question removed |
+| 3 | `tool_use.caller` is actually a dict, not a string | No penalty when caller is not a string; keys are logged |
+| 4 | Opus 4.7 `temperature` deprecated, sending it returns 400 | Client strips it per model |
+| 5 | Opus 4.7 `enabled+budget_tokens` thinking mode disabled | Switched to adaptive thinking |
+| 6 | Opus 4.7 `effort` must live in `output_config.effort` | Moved to the correct location |
+| 7 | Opus 4.7 streaming omits thinking blocks (non-stream fine) | thinking detector uses non-streaming |
 
-（完整设计文档未随本仓发布。）
+(The full design document is not published with this repo.)
 
 ---
----
 
-## 开发
+## Development
 
 ```bash
 git clone https://github.com/TokenScanAI/tokenapi-scan.git
 cd tokenapi-scan
-python3 -m pytest tests/ -v   # evidence SDK 单元测试
+python3 -m pytest tests/ -v   # evidence SDK unit tests
 ```
 
-贡献流程与规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and conventions.
 
 ---
 
-## 常见问题
+## FAQ
 
-**Q: 我想测一个工具没覆盖的模型 / 协议**
-A: 当前覆盖 Anthropic Messages API、OpenAI Chat Completions、Gemini OpenAI 兼容 API。其他协议(Anthropic Bedrock、Vertex AI 原生 API 等)欢迎 PR。
+**Q: I want to test a model / protocol the tool doesn't cover**
+A: We currently cover Anthropic Messages API, OpenAI Chat Completions, and the Gemini OpenAI-compatible API. Other protocols (Anthropic Bedrock, Vertex AI native API, etc.) — PRs welcome.
 
 ---
 
 ## License
 
-**MIT License** — 见 [LICENSE](LICENSE)。
+**MIT License** — see [LICENSE](LICENSE).
 
-License 体系遵循 `docs/standards/BRAND_INDEPENDENCE_AND_OSS_POLICY.md` 三层分级：
+The license system follows the three-layer classification in `docs/standards/BRAND_INDEPENDENCE_AND_OSS_POLICY.md`:
 
-- **Layer 1（本仓库 / 公开文档门面 `TokenScanAI/tokenapi-scan`）**：MIT —— 代码、SDK、API 契约、数据字典、检测方法论概述
-- **Layer 1 数据快照**：CC-BY-NC 4.0 —— 允许研究、禁商业转售
-- **Layer 2 / Layer 3（检测内核、反作弊判据、爬取节点、生产数据）**：Proprietary —— 不发布、不开放
+- **Layer 1 (this repo / public documentation facade `TokenScanAI/tokenapi-scan`)**: MIT — code, SDK, API contract, data dictionary, methodology overview
+- **Layer 1 data snapshots**: CC-BY-NC 4.0 — research use allowed, commercial resale prohibited
+- **Layer 2 / Layer 3 (detection kernel, anti-cheat criteria, crawling nodes, production data)**: Proprietary — not published, not open
 
-简单说：
-- ✅ 自用、修改、内部部署、自托管研究、学术使用 —— 随便，免费
-- ✅ 商业使用 / 二次封装 / 闭源分发 —— MIT 允许，无传染条款
-- ⚠️ 调用 `tokenscanai.com` 服务请遵守 `/about` 公开的合理使用条款（防滥用限速）
+In short:
+- ✅ Personal use, modification, internal deployment, self-hosted research, academic use — go ahead, free
+- ✅ Commercial use / repackaging / closed-source distribution — permitted by MIT, no copyleft
+- ⚠️ Calling the `tokenscanai.com` service means accepting the fair-use terms published at `/about` (anti-abuse rate limits)
 
-如需企业级 SLA / 私有部署，联系 [tokenscanai.com](https://tokenscanai.com)。
+For enterprise SLA / private deployment, reach out via [tokenscanai.com](https://tokenscanai.com).
 
-## 贡献
+## Contributing
 
-公开文档门面：[github.com/TokenScanAI/tokenapi-scan](https://github.com/TokenScanAI/tokenapi-scan)。
-欢迎 issues / PRs / fork —— 完整贡献指南见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+Public documentation facade: [github.com/TokenScanAI/tokenapi-scan](https://github.com/TokenScanAI/tokenapi-scan).
+Issues / PRs / forks are welcome — full guide in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## 为什么公开
+## Why go public
 
-TokenAPI Scan 的核心交易是「你把 API key 给我,我帮你测中转站真假」。这件事的基础是**信任**:
-- 你凭什么相信我们不偷 key?
-- 你凭什么相信评分不是收钱定的?
+TokenAPI Scan's core transaction is "you give me your API key, I help you check whether a relay is fake". That rests on **trust**:
+- Why should you believe we don't steal keys?
+- Why should you believe the score isn't paid for?
 
-答:**公开契约、evidence SDK、数据节点与检测证据全部公开,可逐行复核**。检测内核闭源（三层分级,见上文 License 一节）,但每份报告的结论都能用附带的加密证据独立复演——不信评分,可以自己验证。
+Answer: **the public contract, evidence SDK, data node, and detection evidence are all public and reviewable line by line**. The detection kernel is closed source (three-layer classification, see the License section above), but every report's conclusion can be independently re-produced from its attached cryptographic evidence — don't trust the score, verify it yourself.
+
+---
+
+<sub>For learning and research use only. © 2026 TokenAPI Scan · [TokenScanAI org](https://github.com/TokenScanAI) · MIT public docs · detection service runs at <https://tokenscanai.com>.</sub>
